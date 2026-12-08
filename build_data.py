@@ -124,6 +124,10 @@ def fetch_yahoo(symbol: str, period: str, interval: str = "1d", candidates=None)
             if raw is not None and not raw.empty:
                 if not intraday:
                     raw = repair_nan_days(raw, sym)
+                    # 盤中（台北 14:30 前）Yahoo 會附上「今天還沒收完」的半天日 K，丟掉，避免用半天資料算出訊號、也避免被當成收盤價
+                    _now = datetime.now(timezone(timedelta(hours=8)))
+                    if _now.weekday() < 5 and _now.hour * 60 + _now.minute < 14 * 60 + 30:
+                        raw = raw[[d != _now.date() for d in raw.index.date]]
                     # 把 Yahoo 原始的最後 3 筆印在紀錄裡，方便判斷「Yahoo 沒給」還是「程式濾掉」
                     rows = []
                     for i, r in raw.tail(3).iterrows():
