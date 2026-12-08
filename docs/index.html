@@ -22,12 +22,10 @@
   </div>
 </header>
 
-<section class="card daily" id="daily" hidden>
-  <button type="button" id="daily-toggle" class="daily-h" aria-expanded="true" aria-controls="daily-body">
-    <span class="arrow">▾</span><b>📋 每日摘要</b><span id="daily-day" class="mute"></span>
-  </button>
+<details class="manage daily" id="daily" open hidden>
+  <summary><b>📋 每日摘要</b>　<span id="daily-day" class="mute"></span></summary>
   <div id="daily-body"></div>
-</section>
+</details>
 
 <form id="lookup" class="lookup" autocomplete="off">
   <input id="code" type="search" inputmode="search" enterkeyhint="search" placeholder="查詢任一股票：輸入代號或名稱（如 6531、愛普）" aria-label="查詢股票">
@@ -36,14 +34,15 @@
 <div id="lookup-msg" class="lookup-msg" hidden></div>
 
 <details id="manage" class="manage">
-  <summary>⚙ 管理我的自選清單（選單與 LINE 通知都以此為準）</summary>
+  <summary>⚙ 我的股票清單</summary>
+  <div class="hint">下拉選單與 LINE 通知都以這份清單為準。</div>
   <div id="wl" class="wl"></div>
   <div class="hint">按 ✕ 移除；要新增請先用上面的搜尋框查詢該股票，再按「＋加入自選」。變更會寫入 GitHub 的 watchlist.txt，約 2～3 分鐘後選單才會出現新資料。</div>
   <div class="tok">
     <div id="tok-state" class="hint"></div>
     <input id="tok" type="password" autocomplete="off" placeholder="貼上 GitHub 權杖（只存在這支手機的瀏覽器）" aria-label="GitHub 權杖">
     <button type="button" id="tok-save">儲存權杖</button> <button type="button" id="tok-clear">清除</button>
-    <div class="hint">權杖建立方式：GitHub → Settings → Developer settings → Fine-grained tokens → Generate；Repository access 只選 0050；Permissions → Contents 設為 Read and write。權杖等同密碼，請勿貼給任何人。</div>
+    <div class="hint">權杖建立方式：GitHub → Settings → Developer settings → Fine-grained tokens → Generate；Repository access 只選 0050；Permissions → Contents 設為 Read and write；若想用「重新整理報價」立即更新，再把 Actions 也設為 Read and write。權杖等同密碼，請勿貼給任何人。</div>
   </div>
 </details>
 
@@ -60,6 +59,7 @@
   </div>
   <div id="q-change" class="q-change">—</div>
   <div id="q-date" class="q-date"></div>
+  <div class="q-refresh"><button type="button" id="q-refresh">🔄 重新整理報價</button><span id="q-refresh-msg" class="hint"></span></div>
   <button type="button" id="add-watch" class="addbtn" hidden>＋加入自選</button>
 </section>
 

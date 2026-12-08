@@ -529,7 +529,7 @@
 
   async function ghFile() {
     const tok = getTok();
-    if (!tok) throw new Error('尚未儲存 GitHub 權杖，請先在「管理我的自選清單」貼上權杖');
+    if (!tok) throw new Error('尚未儲存 GitHub 權杖，請先在「我的股票清單」貼上權杖');
     const url = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/watchlist.txt`;
     const h = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' };
     const r = await fetch(url, { headers: h });
@@ -586,7 +586,7 @@
   function applyQuote() {
     if (!QUOTES || !ITEM || ITEM.live || !DATA || !chart) return;
     const q = QUOTES.items && QUOTES.items[ITEM.symbol];
-    if (!q || q.date < ITEM.date) return;
+    if (!q || q.date <= ITEM.date) return;   // 同一天已有收盤資料時，以收盤資料為準（報價檔只用來補「比日線更新」的盤中價）
     const p = $('q-price'); p.textContent = fmt(q.close); p.className = 'q-price ' + cls(q.change);
     const c = $('q-change'); c.className = 'q-change ' + cls(q.change);
     c.textContent = `${q.change > 0 ? '▲' : q.change < 0 ? '▼' : ''} ${fmt(Math.abs(q.change))}　(${q.pct > 0 ? '+' : ''}${fmt(q.pct)}%)`;
@@ -603,6 +603,39 @@
     updateLegend(null);
   }
   async function refreshQuotes() { await fetchQuotes(); applyQuote(); }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function forceQuotes() {
+    const btn = $('q-refresh'), msg = $('q-refresh-msg');
+    btn.disabled = true; msg.textContent = '更新中…';
+    const before = QUOTES && QUOTES.updated;
+    let dispatched = false, why = '';
+    const tok = getTok();
+    if (tok) {
+      try {
+        const r = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/actions/workflows/quotes.yml/dispatches`, {
+          method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ref: 'main' }) });
+        dispatched = r.status === 204;
+        if (!dispatched) why = `HTTP ${r.status}`;
+      } catch (_) { why = '連線失敗'; }
+    }
+    await refreshQuotes();
+    let changed = QUOTES && QUOTES.updated !== before;
+    if (dispatched && !changed) {
+      for (let i = 0; i < 12 && !changed; i++) {
+        msg.textContent = `已要求 GitHub 重新抓報價，等待中…（${(i + 1) * 10} 秒）`;
+        await sleep(10000);
+        await refreshQuotes();
+        changed = QUOTES && QUOTES.updated !== before;
+      }
+    }
+    const when = QUOTES ? QUOTES.updated : '—';
+    if (dispatched) msg.textContent = changed ? `✔ 已更新，報價檔時間 ${when}` : `已要求更新但還沒有新資料，報價檔仍是 ${when}，請稍後再按一次`;
+    else if (!tok) msg.textContent = `已重新讀取，報價檔時間 ${when}。報價檔由 GitHub 盤中約每 5 分鐘自動產生；想按了就立刻抓新價，需在「我的股票清單」存入權杖並開啟 Actions 權限。`;
+    else msg.textContent = `已重新讀取，報價檔時間 ${when}。要求 GitHub 立即更新失敗（${why}）：權杖需要 Actions 的 Read and write 權限。`;
+    btn.disabled = false;
+  }
+
 
 
   // ------------------------------------------------------------------ 頂端「每日摘要」（由 notify.py 產生 data/summary.json）
@@ -723,11 +756,7 @@
       return;
     }
     makeEq(); makeChips(); renderManage(); loadSummary();
-    $('daily-toggle').addEventListener('click', () => {
-      const t = $('daily-toggle'), open = t.getAttribute('aria-expanded') === 'true';
-      t.setAttribute('aria-expanded', String(!open));
-      $('daily-body').hidden = open;
-    });
+
     new ResizeObserver(() => {
       const el = $('chart'), e2 = $('eq');
       if (chart && el.clientWidth) {
@@ -750,6 +779,7 @@
     });
     $('tok-save').addEventListener('click', () => { const v = $('tok').value.trim(); if (v) { setTok(v); $('tok').value = ''; renderManage(); } });
     $('tok-clear').addEventListener('click', () => { setTok(''); renderManage(); });
+    $('q-refresh').addEventListener('click', forceQuotes);
     $('add-watch').addEventListener('click', async (e) => {
       const b = e.target; b.disabled = true; const t0 = b.textContent; b.textContent = '寫入中…';
       try { await wlAdd(ITEM); setLookupMsg(`✔ 已加入 ${esc(ITEM.symbol)}。約 2～3 分鐘後（網站重新建置完成）重新整理，就會出現在選單，並納入 LINE 通知。`); b.hidden = true; }

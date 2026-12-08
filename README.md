@@ -92,7 +92,7 @@ python -m http.server -d docs 8000
 - 查詢任一股票：網頁直接向 FinMind 取日線與三大法人買賣超，在瀏覽器內計算指標（與 Python 結果已比對一致）；不含 VSA、缺口、回測。
 
 ## 自選清單與 LINE 通知
-- 網頁上「管理我的自選清單」：貼上 GitHub 細粒度權杖（只授權本 repo 的 Contents 讀寫）後，可新增／移除，內容會寫入 `watchlist.txt`，推送後 Actions 自動重建。
+- 網頁上「我的股票清單」：貼上 GitHub 細粒度權杖（只授權本 repo 的 Contents 讀寫）後，可新增／移除，內容會寫入 `watchlist.txt`，推送後 Actions 自動重建。
 - `notify.py`：每次更新資料後，對清單內每檔的「最新日 K」檢查買入／賣出訊號並用 LINE Messaging API 推播給自己（同一訊號只通知一次，記錄在 `notify_state.json`）。
 - 需要的 GitHub Secrets：`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_USER_ID`。手動執行 workflow 並勾選 `line_test` 可送測試訊息。
 
