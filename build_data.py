@@ -77,12 +77,13 @@ def _clean(raw: pd.DataFrame, intraday: bool = False) -> pd.DataFrame:
 
 
 def repair_nan_days(raw: pd.DataFrame, sym: str) -> pd.DataFrame:
-    """Yahoo 偶爾會給「有成交量、但開高低收是 NaN」的日 K（例如 2026-11-24），整天就被濾掉、訊號也算不出來。
-    這時改用小時線把那一天合成出來：開＝第一根開盤、高低＝極值、收＝最後一根收盤（只在當天最後一根是 13 點時才補，避免補到盤中半天資料）。"""
+    """Yahoo 偶爾會讓日 K「缺一天」：(1) 有成交量但開高低收是 NaN（例如 2026-11-24）；(2) 整列不見（例如 ^TWII 的 2026-12-07）。
+    這時改用小時線把那一天合成出來：開＝第一根開盤、高低＝極值、收＝最後一根收盤、量＝小時量加總（只補最近 30 根內、且小時線最後一根不早於 12 點的日子）。
+    今天尚未收完的半天資料由呼叫端另外丟掉。"""
     import yfinance as yf
-    bad = raw.index[raw["Close"].isna()][-5:]
-    if len(bad) == 0:
-        return raw
+    bad = list(raw.index[raw["Close"].isna()][-5:])
+    have = {d for d in raw.index.date}
+    start = raw.index[-30].date() if len(raw) >= 30 else raw.index[0].date()
     try:
         h = yf.Ticker(sym).history(period="15d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
     except Exception as e:  # noqa: BLE001
@@ -90,19 +91,28 @@ def repair_nan_days(raw: pd.DataFrame, sym: str) -> pd.DataFrame:
         return raw
     if h.empty:
         return raw
-    raw = raw.copy()
     hd = pd.Series(h.index.date, index=h.index)
-    for ts in bad:
-        g = h[hd == pd.Timestamp(ts).date()]
-        if g.empty or g.index[-1].hour < 13:
+    missing = sorted(d for d in set(hd) if d not in have and d >= start and d.weekday() < 5)
+    if not bad and not missing:
+        return raw
+    raw = raw.copy()
+    tz = raw.index.tz
+    targets = [(ts, pd.Timestamp(ts).date()) for ts in bad] + \
+              [(pd.Timestamp(d).tz_localize(tz) if tz else pd.Timestamp(d), d) for d in missing]
+    for ts, d in targets:
+        g = h[hd == d]
+        if g.empty or g.index[-1].hour < 12:
             continue
+        if ts not in raw.index:
+            raw.loc[ts, :] = 0.0
         raw.loc[ts, ["Open", "High", "Low", "Close"]] = [g["Open"].iloc[0], g["High"].max(), g["Low"].min(), g["Close"].iloc[-1]]
         if "Adj Close" in raw.columns:
             raw.loc[ts, "Adj Close"] = g["Close"].iloc[-1]
         vol = raw.loc[ts, "Volume"]
         raw.loc[ts, "Volume"] = max(0 if pd.isna(vol) else vol, g["Volume"].sum())
-        print(f"[補洞] {sym} {pd.Timestamp(ts).strftime('%m-%d')} 日K 收盤為 NaN，已用小時線合成：收 {g['Close'].iloc[-1]:.2f}")
-    return raw
+        kind = "缺一天" if d in missing else "收盤為 NaN"
+        print(f"[補洞] {sym} {d.strftime('%m-%d')} 日K {kind}，已用小時線合成：收 {g['Close'].iloc[-1]:.2f}")
+    return raw.sort_index()
 
 
 def fetch_yahoo(symbol: str, period: str, interval: str = "1d", candidates=None):
