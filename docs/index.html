@@ -22,6 +22,13 @@
   </div>
 </header>
 
+<section class="card daily" id="daily" hidden>
+  <button type="button" id="daily-toggle" class="daily-h" aria-expanded="true" aria-controls="daily-body">
+    <span class="arrow">▾</span><b>📋 每日摘要</b><span id="daily-day" class="mute"></span>
+  </button>
+  <div id="daily-body"></div>
+</section>
+
 <form id="lookup" class="lookup" autocomplete="off">
   <input id="code" type="search" inputmode="search" enterkeyhint="search" placeholder="查詢任一股票：輸入代號或名稱（如 6531、愛普）" aria-label="查詢股票">
   <button type="submit">查詢</button>

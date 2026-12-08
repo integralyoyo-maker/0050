@@ -604,6 +604,34 @@
   }
   async function refreshQuotes() { await fetchQuotes(); applyQuote(); }
 
+
+  // ------------------------------------------------------------------ 頂端「每日摘要」（由 notify.py 產生 data/summary.json）
+  function renderSummary(S) {
+    const sig = (arr, verb) => arr.map((x) =>
+      `<div class="sg-item"><b>${esc(x.symbol)} ${esc(x.name)}</b>${x.index ? '（指數，僅看大盤）' : ''}${x.stale ? '（舊資料）' : ''}` +
+      `　收 ${fmt(x.close)}（<span class="${cls(x.pct)}">${x.pct > 0 ? '+' : ''}${fmt(x.pct)}%</span>）` +
+      `<div class="sg"><b>${esc(x.labels.join('、'))}</b> → ${esc(x.act)}起可${verb}${x.past ? '（此日期已過，請以最新行情為準）' : ''}</div></div>`).join('');
+    let h = `<div class="meta">收盤資料日 ${esc(S.data_day_text)}　·　摘要更新於 ${esc(S.generated)}（台北）</div>`;
+    if (S.buy.length) h += `<h3 class="up">🔴 可留意買入</h3>` + sig(S.buy, '買入');
+    if (S.sell.length) h += `<h3 class="down">🟢 可留意賣出</h3>` + sig(S.sell, '賣出');
+    if (!S.buy.length && !S.sell.length) h += '<h3>今天清單內沒有買入或賣出訊號</h3>';
+    h += '<h3>清單概況</h3><div class="table-wrap"><table><thead><tr><th>標的</th><th>收盤</th><th>漲跌</th><th>趨勢狀態</th></tr></thead><tbody>' +
+      S.overview.map((o) => `<tr><td>${esc(o.symbol)} ${esc(o.name)}</td><td>${fmt(o.close)}</td><td class="${cls(o.pct)}">${o.pct > 0 ? '+' : ''}${fmt(o.pct)}%</td>` +
+        `<td>${esc(o.regime)}${o.bias ? '・' + esc(o.bias) : ''}${o.old ? '（舊資料 ' + esc(o.day) + '）' : ''}</td></tr>`).join('') + '</tbody></table></div>';
+    h += '<details><summary>備註與訊號定義</summary><div class="notes">' +
+      S.notes.filter((l, i) => !(i === 0 && l.startsWith('━'))).map((l) => `<p>${esc(l)}</p>`).join('') + '</div></details>';
+    $('daily-body').innerHTML = h;
+    $('daily-day').textContent = S.data_day_text + ' 收盤';
+    $('daily').hidden = false;
+  }
+  async function loadSummary() {
+    try {
+      const r = await fetch('data/summary.json?t=' + Date.now());
+      if (!r.ok) return;
+      renderSummary(await r.json());
+    } catch (_) { /* 沒有摘要檔就不顯示這一區 */ }
+  }
+
   // ------------------------------------------------------------------ 搜尋
   function setLookupMsg(html) { const m = $('lookup-msg'); m.hidden = !html; m.innerHTML = html || ''; }
 
@@ -694,7 +722,12 @@
         `<div class="warn">無法載入資料：${e.message}。<br>1) 先執行 <code>python build_data.py</code> 產生 docs/data；<br>2) 不能直接雙擊 index.html，請在專案資料夾執行 <code>python -m http.server -d docs 8000</code> 再開 http://localhost:8000</div>`;
       return;
     }
-    makeEq(); makeChips(); renderManage();
+    makeEq(); makeChips(); renderManage(); loadSummary();
+    $('daily-toggle').addEventListener('click', () => {
+      const t = $('daily-toggle'), open = t.getAttribute('aria-expanded') === 'true';
+      t.setAttribute('aria-expanded', String(!open));
+      $('daily-body').hidden = open;
+    });
     new ResizeObserver(() => {
       const el = $('chart'), e2 = $('eq');
       if (chart && el.clientWidth) {

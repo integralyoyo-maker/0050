@@ -69,5 +69,22 @@ footer{color:var(--mute);font-size:12.5px;margin-top:20px}
 .addbtn{background:#1f3a5c;font-weight:650}
 .tok input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin:6px 0;font-size:16px}
 .navlink{color:var(--accent);text-decoration:none;font-size:14.5px}
+.daily{padding:0;margin:8px 0}
+.daily-h{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;color:var(--text);font:inherit;font-size:16px;padding:12px 14px;cursor:pointer;text-align:left;min-height:48px}
+.daily-h .arrow{display:inline-block;width:18px;transition:transform .15s}
+.daily-h[aria-expanded="false"] .arrow{transform:rotate(-90deg)}
+.daily-h .mute{color:var(--mute);font-size:13px;margin-left:auto}
+#daily-body{padding:0 14px 14px}
+#daily-body h3{font-size:14.5px;margin:12px 0 6px}
+.sg-item{padding:7px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.sg-item:last-child{border-bottom:0}
+.sg-item .sg{color:var(--mute);font-size:13.5px;margin-top:2px}
+.sg-item .sg b{color:var(--text)}
+.daily .meta{color:var(--mute);font-size:12.5px}
+.daily table{font-size:13.5px}
+.daily details{margin-top:10px}
+.daily summary{cursor:pointer;color:var(--accent);font-size:14px;min-height:32px}
+.daily .notes{font-size:13px;color:var(--mute);line-height:1.6}
+.daily .notes p{margin:6px 0}
 [hidden]{display:none!important}
 @media (max-width:600px){.chart{height:400px}.q-price{font-size:32px}}

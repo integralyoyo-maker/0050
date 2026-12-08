@@ -91,7 +91,42 @@ NOTES = """━━ 備註 ━━
 8. 通知時間可能因 GitHub 排程延遲，不一定在收盤後馬上送達；非交易日（資料沒有更新）不會送每日摘要。"""
 
 
+def act_info(it, side):
+    act = next_trading_day(it["day"])
+    return act
+
+
+def signal_rows(items, today):
+    """資料日當天全部訊號（不管是否通知過），給網頁摘要與每日 LINE 使用。"""
+    rows = {"buy": [], "sell": []}
+    for it in items:
+        for side in ("buy", "sell"):
+            if it[side]:
+                act = next_trading_day(it["day"])
+                rows[side].append(dict(symbol=it["symbol"].split(".")[0], name=it["name"], close=it["close"], pct=it["pct"],
+                                       labels=list(dict.fromkeys(it[side])), act=md(act), past=act < today,
+                                       stale=it["stale"], index=it["symbol"].startswith("^"), signal_day=it["day"]))
+    return rows
+
+
+def make_summary(items, now):
+    today = now.date()
+    data_day = max((it["day"] for it in items), default=None)
+    if data_day is None:
+        return None
+    rows = signal_rows(items, today)
+    ov = []
+    for it in items:
+        ov.append(dict(symbol=it["symbol"].split(".")[0], name=it["name"], close=it["close"], pct=it["pct"],
+                       regime=REGIME.get(it["regime"], "—"),
+                       bias="" if it["pdi"] is None else ("多方佔優" if it["pdi"] > it["mdi"] else "空方佔優"),
+                       day=it["day"], old=it["day"] != data_day))
+    return dict(data_day=data_day, data_day_text=md(dt.date.fromisoformat(data_day)), generated=now.strftime("%Y-%m-%d %H:%M"),
+                buy=rows["buy"], sell=rows["sell"], overview=ov, notes=NOTES.split("\n"))
+
+
 def build_message(items, state, mark, now=None):
+    """LINE 訊息：只放新訊號（精簡）；清單概況與備註放在網頁。"""
     now = now or dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
     today = now.date()
     data_day = max((it["day"] for it in items), default=None)
@@ -99,45 +134,43 @@ def build_message(items, state, mark, now=None):
         return None
     skey = f"summary|{data_day}"
     need_summary = skey not in state
-    lines = {"buy": [], "sell": []}
+    rows = signal_rows(items, today)
+    # 補充通知（同一資料日已送過摘要）只列「還沒通知過」的訊號
+    def fresh(it, side):
+        out = []
+        for label in it[side]:
+            key = f"{it['symbol']}|{it['day']}|{side}|{label}"
+            if need_summary or key not in state:
+                out.append(label)
+                if mark: state[key] = 1
+        return out
+    blocks = {"buy": [], "sell": []}
     for it in items:
         for side, verb in (("buy", "買入"), ("sell", "賣出")):
-            new = []
-            for label in it[side]:
-                key = f"{it['symbol']}|{it['day']}|{side}|{label}"
-                if need_summary or key not in state:   # 每日摘要列出資料日當天全部訊號（即使先前已通知過）
-                    new.append(label)
-                    if mark: state[key] = 1
-            if new:
-                sym = it["symbol"].split(".")[0]
-                act = next_trading_day(it["day"])
-                late = "（此日期已過，請以最新行情為準）" if act < today else ""
-                warn = "（舊資料）" if it["stale"] else ""
-                idx = "（指數，僅供看大盤方向）" if it["symbol"].startswith("^") else ""
-                lines[side].append(f"• {sym} {it['name']}{idx}　收 {it['close']:.2f}（{it['pct']:+.2f}%）{warn}\n   {'、'.join(new)}　→ 可於 {md(act)}起{verb}{late}")
-    if not (lines["buy"] or lines["sell"]) and not need_summary:
+            new = fresh(it, side)
+            if not new:
+                continue
+            act = next_trading_day(it["day"])
+            tag = "（指數，僅看大盤）" if it["symbol"].startswith("^") else ""
+            tag += "（舊資料）" if it["stale"] else ""
+            tag += "（已過）" if act < today else ""
+            blocks[side].append(f"• {it['symbol'].split('.')[0]} {it['name']}{tag}\n"
+                                f"  收 {it['close']:.2f}（{it['pct']:+.2f}%）\n"
+                                f"  {'、'.join(new)} → {md(act)}起可{verb}")
+    if not (blocks["buy"] or blocks["sell"]) and not need_summary:
         return None
     dd = dt.date.fromisoformat(data_day)
-    head = f"📊 台股每日摘要｜收盤資料日 {md(dd)}" if need_summary else f"📊 台股訊號補充通知｜資料日 {md(dd)}"
-    parts = [head + f"\n通知時間 {now.strftime('%m/%d %H:%M')}（台北）"]
-    if lines["buy"]:
-        parts.append("🔴 可留意買入（訊號為收盤後確認，日期是最快可成交日）\n" + "\n".join(lines["buy"]))
-    if lines["sell"]:
-        parts.append("🟢 可留意賣出（訊號為收盤後確認，日期是最快可成交日）\n" + "\n".join(lines["sell"]))
-    if not (lines["buy"] or lines["sell"]):
+    head = f"📊 台股每日摘要｜{md(dd)}收盤" if need_summary else f"📊 台股訊號補充通知｜{md(dd)}收盤"
+    parts = [head]
+    if blocks["buy"]:
+        parts.append("🔴 可留意買入\n\n" + "\n\n".join(blocks["buy"]))
+    if blocks["sell"]:
+        parts.append("🟢 可留意賣出\n\n" + "\n\n".join(blocks["sell"]))
+    if not (blocks["buy"] or blocks["sell"]):
         parts.append("今天清單內沒有新的買入或賣出訊號。")
-    if need_summary:
-        ov = []
-        for it in items:
-            rg = REGIME.get(it["regime"], "—")
-            bias = "" if it["pdi"] is None else ("・多方佔優" if it["pdi"] > it["mdi"] else "・空方佔優")
-            sym = it["symbol"].split(".")[0]
-            old = f"（舊資料 {it['day']}）" if it["day"] != data_day else ""
-            ov.append(f"• {sym} {it['name']}　{it['close']:.2f}（{it['pct']:+.2f}%）\n   {rg}{bias}{old}")
-        parts.append("━━ 清單概況（收盤價・漲跌・趨勢狀態）━━\n" + "\n".join(ov))
-        if mark: state[skey] = 1
-    parts.append(NOTES)
-    parts.append(SITE)
+    if need_summary and mark:
+        state[skey] = 1
+    parts.append("📋 清單概況、訊號定義與備註請看網頁：\n" + SITE + "\n（技術訊號，非投資建議）")
     return "\n\n".join(parts)
 
 
@@ -173,7 +206,12 @@ def main():
     if a.test:
         sys.exit(0 if push("✅ 台股訊號網站的 LINE 通知設定成功。\n" + SITE) else 1)
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
-    msg = build_message(collect(), state, mark=not a.dry_run)
+    items = collect()
+    if not a.dry_run:      # 網頁頂端的「每日摘要」；每次執行都更新
+        sm = make_summary(items, dt.datetime.now(dt.timezone(dt.timedelta(hours=8))))
+        if sm:
+            (DATA / "summary.json").write_text(json.dumps(sm, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    msg = build_message(items, state, mark=not a.dry_run)
     if not msg:
         print("今天沒有新的買賣訊號，不通知。"); return
     print(msg)
