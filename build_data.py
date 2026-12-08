@@ -123,6 +123,7 @@ def fetch_yahoo(symbol: str, period: str, interval: str = "1d", candidates=None)
                 print(f"[重試 {attempt + 1}/3] {sym} {interval}: {last_err}", file=sys.stderr)
             if raw is not None and not raw.empty:
                 if not intraday:
+                    print(f"[Yahoo 原始 {sym}] " + " | ".join(f"{i.strftime('%m-%d')} 收{c:.2f} 量{int(v) if v==v else 0}" for i, c, v in zip(raw.index[-4:], raw['Close'].iloc[-4:], raw['Volume'].iloc[-4:])))
                     raw = repair_nan_days(raw, sym)
                     # 盤中（台北 14:30 前）Yahoo 會附上「今天還沒收完」的半天日 K，丟掉，避免用半天資料算出訊號、也避免被當成收盤價
                     _now = datetime.now(timezone(timedelta(hours=8)))
