@@ -1,6 +1,6 @@
 {
  "demo": false,
- "built": "2026-12-11 23:00",
+ "built": "2026-12-12 09:40",
  "items": [
   {
    "symbol": "^TWII",
@@ -14,9 +14,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 36814.3906,
-   "change": -2065.7305,
-   "pct": -5.3131
+   "close": 36914.6016,
+   "change": -1965.5195,
+   "pct": -5.0553
   },
   {
    "symbol": "00406A.TW",
@@ -28,9 +28,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 6.05,
-   "change": -0.51,
-   "pct": -7.7744
+   "close": 6.06,
+   "change": -0.5,
+   "pct": -7.622
   },
   {
    "symbol": "00407A.TW",
@@ -42,9 +42,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 6.65,
-   "change": -0.62,
-   "pct": -8.5282
+   "close": 6.66,
+   "change": -0.61,
+   "pct": -8.3906
   },
   {
    "symbol": "0050.TW",
@@ -58,9 +58,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 86.15,
-   "change": -4.95,
-   "pct": -5.4336
+   "close": 86.2,
+   "change": -4.9,
+   "pct": -5.3787
   },
   {
    "symbol": "0056.TW",
@@ -74,9 +74,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 45.0,
-   "change": -1.84,
-   "pct": -3.9283
+   "close": 44.95,
+   "change": -1.89,
+   "pct": -4.035
   },
   {
    "symbol": "00878.TW",
@@ -90,9 +90,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 27.5,
-   "change": -0.95,
-   "pct": -3.3392
+   "close": 27.54,
+   "change": -0.91,
+   "pct": -3.1986
   },
   {
    "symbol": "00919.TW",
@@ -106,9 +106,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 26.49,
-   "change": -0.82,
-   "pct": -3.0026
+   "close": 26.5,
+   "change": -0.81,
+   "pct": -2.9659
   },
   {
    "symbol": "00981A.TW",
@@ -121,9 +121,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 19.65,
-   "change": -1.93,
-   "pct": -8.9435
+   "close": 19.67,
+   "change": -1.91,
+   "pct": -8.8508
   },
   {
    "symbol": "00990A.TW",
@@ -136,9 +136,9 @@
    },
    "stale": false,
    "date": "2026-12-11",
-   "close": 11.97,
-   "change": -0.5,
-   "pct": -4.0096
+   "close": 11.93,
+   "change": -0.54,
+   "pct": -4.3304
   },
   {
    "symbol": "2880.TW",
