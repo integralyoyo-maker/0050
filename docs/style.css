@@ -85,5 +85,11 @@ footer{color:var(--mute);font-size:12.5px;margin-top:20px}
 .daily summary{cursor:pointer;color:var(--accent);font-size:14px;min-height:32px}
 .daily .notes{font-size:13px;color:var(--mute);line-height:1.6}
 .daily .notes p{margin:6px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px 8px;margin:2px 0 4px}
+.chip{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:5px 11px;font:inherit;font-size:13.5px;display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.chip.on{border-color:var(--accent);background:#14253b}
+.chip-tip{background:#14253b;border:1px solid #2d4a73;border-radius:10px;padding:9px 11px;margin:4px 0 6px;font-size:13.5px;line-height:1.6}
+.chip-tip b{color:#fff}
 [hidden]{display:none!important}
 @media (max-width:600px){.chart{height:400px}.q-price{font-size:32px}}

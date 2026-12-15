@@ -155,6 +155,73 @@
     return o;
   }
 
+
+  // ------------------------------------------------------------------ 線圖說明標籤（按住 E5、E10… 顯示意思）
+  const UNIT = { H: '小時', D: '日', W: '週', M: '月' };
+  const APPROX = { D: { 5: '約 1 週', 10: '約 2 週', 20: '約 1 個月', 30: '約 1.5 個月', 60: '約 1 季（3 個月）', 200: '約 9～10 個月' } };
+  const EMA_NOTE = '（EMA＝指數移動平均：越近的價格權重越大，比一般均線 MA 反應快。）';
+  const CHIP_TEXT = {
+    ema5: ['E5', '最短期的趨勢線，最敏感、也最容易被雜訊洗來洗去。價格站在它上面代表極短期偏強，跌破代表極短期轉弱。'],
+    ema10: ['E10', '短期趨勢線，也是本站訊號的轉折線：「順勢放空、回檔調節」看收盤是否跌破 E10，「順勢重進」看收盤是否站回 E10。'],
+    ema30: ['E30', '中期趨勢線。用來看 EMA 排列（E10＞E30＞E60 偏多、反過來偏空）；「反彈試單」用價格離 E30 有多遠來衡量是否跌深。'],
+    ema60: ['E60', '中長期趨勢線（日線約一季）。排列中最下面或最上面的一層，被跌破通常代表中期趨勢可能改變。'],
+    ema200: ['E200', '長期趨勢線，常被當成牛熊分界的粗略參考：價格長期站在上方偏多環境、在下方偏空環境。反應慢，不適合抓轉折。'],
+    ma5: ['MA5', '5 根 K 棒收盤價的簡單平均，最短期均線。'],
+    ma20: ['MA20', '20 根 K 棒收盤價的簡單平均（日線約一個月，俗稱月線）。'],
+    ma60: ['MA60', '60 根 K 棒收盤價的簡單平均（日線約一季，俗稱季線）。'],
+    bb: ['布林通道', '以 20 根 K 棒均線為中軸，上下各加減 2 倍標準差。價格碰到上緣代表相對偏高、碰到下緣相對偏低；通道變窄常代表波動收縮。'],
+  };
+  const CHIP_COLOR = { ema5: '#6ea8fe', ema10: '#ff9f43', ema30: '#b57bff', ema60: '#4cc38a', ma5: '#f4c542', ma20: '#5aa9ff', ma60: '#b57bff', bb: '#8a90a0' };
+  let tipTimer = null;
+
+  function renderChips(t) {
+    const wrap = $('chips');
+    const ks = [];
+    if (t.ma) ks.push('ma5', 'ma20', 'ma60');
+    if (t.boll) ks.push('bb');
+    if (t.emas) ks.push('ema5', 'ema10', 'ema30', 'ema60');
+    if (t.emas || t.ema200) ks.push('ema200');
+    wrap.innerHTML = ks.map((k) => {
+      const col = k === 'ema200' ? (t.emas ? '#e6e8ee' : '#ffd43b') : CHIP_COLOR[k];
+      return `<button type="button" class="chip" data-k="${k}"><i style="background:${col}"></i>${CHIP_TEXT[k][0]}</button>`;
+    }).join('');
+    wrap.hidden = !ks.length;
+    $('chip-tip').hidden = true;
+  }
+
+  function showTip(k, btn) {
+    const [name, desc] = CHIP_TEXT[k];
+    let head = name, extra = '';
+    const em = /^ema(\d+)$/.exec(k), mm = /^ma(\d+)$/.exec(k);
+    const n = em ? em[1] : mm ? mm[1] : null;
+    if (n) {
+      const u = UNIT[TF] || '日';
+      const ap = TF === 'D' && APPROX.D[n] ? `（日線${APPROX.D[n]}）` : '';
+      head = `${name}：${n} ${u}${em ? ' EMA' : ' 均線'}${ap}`;
+      if (em) extra = `<div class="hint">${EMA_NOTE}</div>`;
+      const arr = DATA && DATA.lines && DATA.lines[k];
+      if (arr && arr.length && DATA.candles.length) {
+        const v = arr[arr.length - 1].value, c = DATA.candles[DATA.candles.length - 1].close;
+        extra += `<div>目前 ${name} ＝ ${fmt(v)}，最新收盤 ${fmt(c)}（${c >= v ? '在線上方' : '在線下方'}，差 ${fmt(Math.abs(c / v - 1) * 100, 1)}%）</div>`;
+      }
+    } else if (k === 'bb' && DATA && DATA.lines && DATA.lines.bb_up.length) {
+      const u = DATA.lines.bb_up.at(-1).value, d = DATA.lines.bb_dn.at(-1).value, c = DATA.candles.at(-1).close;
+      extra = `<div>目前通道 ${fmt(d)} ~ ${fmt(u)}，最新收盤 ${fmt(c)}。</div>`;
+    }
+    const tip = $('chip-tip');
+    tip.innerHTML = `<b>${head}</b><div>${desc}</div>${extra}`;
+    tip.hidden = false;
+    document.querySelectorAll('#chips .chip').forEach((x) => x.classList.toggle('on', x === btn));
+    clearTimeout(tipTimer);
+  }
+  function hideTipLater(ms = 6000) {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => {
+      $('chip-tip').hidden = true;
+      document.querySelectorAll('#chips .chip').forEach((x) => x.classList.remove('on'));
+    }, ms);
+  }
+
   function applyOverlays() {
     if (!DATA || !chart) return;
     const t = toggles();
@@ -191,6 +258,7 @@
     m.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
     candle.setMarkers(m);
 
+    renderChips(t);
     const showDmi = !!(t.dmi && DATA.dmi);
     $('dmi-wrap').hidden = !showDmi;
     if (showDmi && dmiChart) {
@@ -780,6 +848,10 @@
     $('tok-save').addEventListener('click', () => { const v = $('tok').value.trim(); if (v) { setTok(v); $('tok').value = ''; renderManage(); } });
     $('tok-clear').addEventListener('click', () => { setTok(''); renderManage(); });
     $('q-refresh').addEventListener('click', forceQuotes);
+    const chipsEl = $('chips');
+    chipsEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('.chip'); if (b) showTip(b.dataset.k, b); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => chipsEl.addEventListener(ev, () => hideTipLater()));
+    chipsEl.addEventListener('contextmenu', (e) => e.preventDefault());
     $('add-watch').addEventListener('click', async (e) => {
       const b = e.target; b.disabled = true; const t0 = b.textContent; b.textContent = '寫入中…';
       try { await wlAdd(ITEM); setLookupMsg(`✔ 已加入 ${esc(ITEM.symbol)}。約 2～3 分鐘後（網站重新建置完成）重新整理，就會出現在選單，並納入 LINE 通知。`); b.hidden = true; }
