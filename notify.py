@@ -10,12 +10,19 @@
   賣出提示：回檔調節、順勢放空、VSA 出貨、任一策略出現賣出點
 每個資料日（最新收盤日）送一則「每日摘要」：新訊號＋清單內每檔概況＋備註；同一資料日若之後才出現新訊號，另送補充通知。
 這些是技術訊號，不是投資建議。
+
+持倉角色分流（設定見 holdings.py；均價放在 GitHub Secret HOLDINGS_JSON）：
+  exit（待汰換）：真實損益率（扣賣出手續費＋證交稅）< 0 完全靜音；0～+2.99% 提示回本可先賣一半；≥ +3% 提示全數清倉轉入 0050。
+  core（核心存股）：不發任何賣出／放空；只有現價低於均價，且（折價 ≥ 8% 或 觸及布林下軌 或 VSA 吸籌／強需求）才發「低接」提示。
+另外會送「除息提醒」：除息日前 7 天、除息日隔天各一次（見 dividends.py）。
 """
 import argparse, json, os, sys, urllib.request, urllib.error, datetime as dt
 from pathlib import Path
 
+import holdings as H
+
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "docs" / "data"
+DATA = Path(os.environ.get("NOTIFY_DATA") or ROOT / "docs" / "data")
 STATE = ROOT / "notify_state.json"
 SITE = os.environ.get("SITE_URL", "https://integralyoyo-maker.github.io/0050/")
 
@@ -51,7 +58,12 @@ def collect():
                 if m["time"] == day:
                     (buy if m["side"] == "buy" else sell).append("策略：" + st["name"])
         now = d.get("now") or {}
+        bbd = {p["time"]: p["value"] for p in (d.get("lines") or {}).get("bb_dn", [])}
+        last = d["candles"][-1]
+        bb_touch = bbd.get(day) is not None and last["low"] is not None and last["low"] <= bbd[day]
+        vsa_buy = [BUY_V[x["kind"]] for x in d.get("vsa", []) if x["time"] == day and x["kind"] in BUY_V]
         out.append(dict(symbol=it["symbol"], name=it["name"], day=day, close=it["close"], pct=it["pct"],
+                        closes=[(c["time"], c["close"]) for c in d["candles"][-12:]], bb_touch=bool(bb_touch), vsa_buy=vsa_buy,
                         buy=buy, sell=sell, stale=bool(it.get("stale")),
                         regime=now.get("state"), pdi=now.get("pdi"), mdi=now.get("mdi"), adx=now.get("adx")))
     return out
@@ -157,7 +169,13 @@ def build_message(items, state, mark, now=None):
             blocks[side].append(f"• {it['symbol'].split('.')[0]} {it['name']}{tag}\n"
                                 f"  收 {it['close']:.2f}（{it['pct']:+.2f}%）\n"
                                 f"  {'、'.join(new)} → {md(act)}起可{verb}")
-    if not (blocks["buy"] or blocks["sell"]) and not need_summary:
+    role_blocks = {"exit": [], "core": []}
+    for it in items:
+        b = alert_block(it, state, mark)
+        if b:
+            role_blocks[it["alert"]["kind"]].append(b)
+    has_role = bool(role_blocks["exit"] or role_blocks["core"])
+    if not (blocks["buy"] or blocks["sell"] or has_role) and not need_summary:
         return None
     dd = dt.date.fromisoformat(data_day)
     head = f"📊 台股每日摘要｜{md(dd)}收盤" if need_summary else f"📊 台股訊號補充通知｜{md(dd)}收盤"
@@ -166,12 +184,190 @@ def build_message(items, state, mark, now=None):
         parts.append("🔴 可留意買入\n\n" + "\n\n".join(blocks["buy"]))
     if blocks["sell"]:
         parts.append("🟢 可留意賣出\n\n" + "\n\n".join(blocks["sell"]))
-    if not (blocks["buy"] or blocks["sell"]):
+    if role_blocks["exit"]:
+        parts.append("🚪 待汰換部位（損益率已扣賣出手續費＋證交稅）\n\n" + "\n\n".join(role_blocks["exit"]))
+    if role_blocks["core"]:
+        parts.append("🛒 核心存股低接\n\n" + "\n\n".join(role_blocks["core"]))
+    if not (blocks["buy"] or blocks["sell"] or has_role):
         parts.append("今天清單內沒有新的買入或賣出訊號。")
     if need_summary and mark:
         state[skey] = 1
     parts.append("📋 清單概況、訊號定義與備註請看網頁：\n" + SITE + "\n（技術訊號，非投資建議）")
     return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------- 持倉角色分流
+def code_of(sym):
+    return sym.split(".")[0].upper()
+
+
+def isoweek(day_str):
+    y, w, _ = dt.date.fromisoformat(day_str).isocalendar()
+    return f"{y}W{w:02d}"
+
+
+def apply_roles(items, cfg):
+    """依持倉角色改寫每檔的買賣提示；回傳新的 items（原本的不動，網頁摘要仍用原本的）。
+    只有「有設定角色」的標的受影響；沒設定均價的標的維持原本行為（但 core 仍不發賣出）。"""
+    out = []
+    for it in items:
+        it = {**it, "buy": list(it["buy"]), "sell": list(it["sell"]), "alert": None}
+        h = cfg["holdings"].get(code_of(it["symbol"]))
+        if h:
+            avg, price, code = h["avg_cost"], it["close"], code_of(it["symbol"])
+            pnl = H.net_pnl(cfg, code, price, avg, h.get("fee_discount")) if avg else None
+            if h["role"] == "exit":
+                if not cfg["exit_buy_alerts"]:
+                    it["buy"] = []
+                if pnl is not None:
+                    tech = it["sell"]
+                    it["sell"] = []                       # 技術性賣出提示一律由損益率規則取代
+                    if pnl >= 0.03:
+                        it["alert"] = dict(kind="exit", tier="gain3", pnl=pnl, avg=avg, tech=tech)
+                    elif pnl >= 0:
+                        it["alert"] = dict(kind="exit", tier="breakeven", pnl=pnl, avg=avg, tech=tech)
+                    # pnl < 0：完全靜音（sell 已清空）
+            else:   # core
+                it["sell"] = []
+                if avg:
+                    it["buy"] = []
+                    if price < avg:
+                        disc = (avg - price) / avg * 100
+                        why = []
+                        if disc >= cfg["core_discount_pct"]:
+                            why.append(f"低於均價 {cfg['core_discount_pct']:g}% 以上")
+                        if it.get("bb_touch"):
+                            why.append("觸及布林下軌")
+                        if it.get("vsa_buy"):
+                            why.extend(it["vsa_buy"])
+                        if why:
+                            it["alert"] = dict(kind="core", disc=disc, avg=avg, why=why, event=bool(it.get("bb_touch") or it.get("vsa_buy")))
+        out.append(it)
+    return out
+
+
+def alert_block(it, state, mark):
+    """回傳這檔的角色提示文字（已通知過就回傳 None）。exit：同一損益等級每週最多提醒一次；core：有技術事件每天一次，只有折價則每週一次。"""
+    a = it["alert"]
+    if not a:
+        return None
+    code = code_of(it["symbol"])
+    if a["kind"] == "exit":
+        key = f"pnl|{code}|{a['tier']}|{isoweek(it['day'])}"
+    else:
+        key = f"core|{code}|{it['day'] if a['event'] else isoweek(it['day'])}"
+    if key in state:
+        return None
+    if mark:
+        state[key] = 1
+    act = next_trading_day(it["day"])
+    head = f"• {code} {it['name']}\n  收 {it['close']:.2f}（{it['pct']:+.2f}%）｜均價 {a['avg']:.2f}"
+    if a["kind"] == "exit":
+        if a["tier"] == "gain3":
+            line = f"💰 達標獲利 +3%（損益率 {a['pnl'] * 100:+.2f}%），建議全數清倉轉入 0050"
+        else:
+            line = f"🔔 已回本解套（損益率 {a['pnl'] * 100:+.2f}%），可留意先賣出一半保本"
+        tech = f"\n  （技術面同時出現：{'、'.join(dict.fromkeys(a['tech']))}）" if a["tech"] else ""
+        return f"{head}\n  {line}{tech}\n  最快 {md(act)}起可成交"
+    line = f"🛒 低於均價甜甜區（目前較均價折價 {a['disc']:.2f}%），符合分批低接條件"
+    return f"{head}\n  {line}\n  符合：{'、'.join(a['why'])}\n  最快 {md(act)}起可買入"
+
+
+# ---------------------------------------------------------------- 除息提醒
+def next_weekday(d):
+    d += dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += dt.timedelta(days=1)
+    return d
+
+
+def prev_weekday(d):
+    d -= dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= dt.timedelta(days=1)
+    return d
+
+
+def load_dividends():
+    f = DATA / "dividends.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8")).get("items", {}) if f.exists() else {}
+    except Exception as e:  # noqa: BLE001
+        print(f"略過配息資料：{e}")
+        return {}
+
+
+def holding_line(it, cfg, price):
+    """持倉對照（只在 LINE 私訊裡顯示）。"""
+    h = cfg["holdings"].get(code_of(it["symbol"])) if it else None
+    if not h or not h["avg_cost"]:
+        return ""
+    code, avg = code_of(it["symbol"]), h["avg_cost"]
+    pnl = H.net_pnl(cfg, code, price, avg, h.get("fee_discount")) * 100
+    diff = (price / avg - 1) * 100
+    s = f"\n  你的均價 {avg:.2f}｜現價較均價 {diff:+.2f}%｜預估真實損益 {pnl:+.2f}%"
+    if h["role"] == "core":
+        s += f"\n  核心存股：低接門檻是低於均價 {cfg['core_discount_pct']:g}% 以上（" + ("已達）" if diff <= -cfg["core_discount_pct"] else "未達）")
+    else:
+        s += "\n  待汰換部位：以損益率規則為主（≥0% 可先賣一半、≥+3% 清倉轉 0050）"
+    return s
+
+
+def dividend_messages(today, state, mark, divs, items, cfg):
+    """除息日前 7 天內（第一次看到時）與除息日隔天（含之後 3 天內補送），各通知一次。回傳訊息文字清單。"""
+    by = {code_of(i["symbol"]): i for i in items}
+    pre, post = [], []
+    for code, d in divs.items():
+        it = by.get(code)
+        evs = []
+        nx = d.get("next") or {}
+        if nx.get("ex"):
+            evs.append(("next", nx))
+        for ev in d.get("history", [])[:3]:
+            evs.append(("hist", ev))
+        seen = set()
+        for kind, ev in evs:
+            ex = dt.date.fromisoformat(ev["ex"])
+            if ev["ex"] in seen:
+                continue
+            seen.add(ev["ex"])
+            days = (ex - today).days
+            cash = ev.get("cash")
+            cash_s = f"{cash:g} 元／單位" if cash else "金額待公告"
+            pay = ev.get("pay") or (nx.get("pay") if kind == "next" else None)
+            k7 = f"div7|{code}|{ev['ex']}"
+            if 1 <= days <= 7 and k7 not in state:
+                ref = it["close"] if it else None
+                yl = f"（單次約 {cash / ref * 100:.2f}%）" if cash and ref else ""
+                pre.append(f"• {code} {d['name']}\n  {days} 天後除息：{md(ex)}　最後買進日約 {md(prev_weekday(ex))}\n"
+                           f"  配息 {cash_s}{yl}" + (f"\n  發放日 {md(dt.date.fromisoformat(pay))}" if pay else "") +
+                           (f"\n  註：{nx['note']}" if kind == "next" and nx.get("note") else ""))
+                if mark: state[k7] = 1
+            k1 = f"div1|{code}|{ev['ex']}"
+            nd = next_weekday(ex)
+            if kind == "hist" and nd <= today <= nd + dt.timedelta(days=3) and k1 not in state and it:
+                cl = dict(it.get("closes") or [])
+                dates = sorted(cl)
+                if ev["ex"] not in cl or not cash:
+                    continue                                   # 資料還沒更新到除息日，或金額未知：下次再送
+                pre_c = cl[dates[dates.index(ev["ex"]) - 1]] if dates.index(ev["ex"]) > 0 else None
+                if not pre_c:
+                    continue
+                ref = pre_c - cash
+                latest = it["close"]
+                fill = (latest - ref) / cash * 100
+                post.append(f"• {code} {d['name']}\n  {md(ex)}除息 {cash:g} 元／單位（約 {cash / pre_c * 100:.2f}%）\n"
+                            f"  除息前收盤 {pre_c:.2f} → 除息參考價 {ref:.2f}\n"
+                            f"  最新收盤 {latest:.2f}（{it['day'][5:].replace('-', '/')}），填息進度 {fill:.0f}%" +
+                            (f"（還差 {pre_c - latest:.2f} 元）" if fill < 100 else "（已填息）") +
+                            holding_line(it, cfg, latest))
+                if mark: state[k1] = 1
+    msgs = []
+    if pre:
+        msgs.append("💸 除息提醒（7 天內）\n\n" + "\n\n".join(pre) + "\n\n最後買進日＝除息日前一個交易日（遇休市以公告為準）；除息日當天買進不能領這一次股息。\n（資料整理，非投資建議）")
+    if post:
+        msgs.append("💸 除息隔日回顧（想買入可參考）\n\n" + "\n\n".join(post) + "\n\n除息後股價會扣掉股息，不代表便宜；是否買入請自行評估。\n（資料整理，非投資建議）")
+    return msgs
 
 
 def push(text):
@@ -211,12 +407,26 @@ def main():
         sm = make_summary(items, dt.datetime.now(dt.timezone(dt.timedelta(hours=8))))
         if sm:
             (DATA / "summary.json").write_text(json.dumps(sm, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    msg = build_message(items, state, mark=not a.dry_run)
-    if not msg:
-        print("今天沒有新的買賣訊號，不通知。"); return
-    print(msg)
+    cfg, src = H.load()                  # 持股設定（含均價）只在這裡使用；網頁摘要用的是套用角色前的 items
+    n_cost = sum(1 for h in cfg["holdings"].values() if h["avg_cost"])
+    print(f"持股設定：{src}，{len(cfg['holdings'])} 檔有角色、{n_cost} 檔有均價")
+    role_items = apply_roles(items, cfg)
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    msgs = []
+    msg = build_message(role_items, state, mark=not a.dry_run)
+    if msg:
+        msgs.append(msg)
+    today = dt.date.fromisoformat(os.environ["NOTIFY_TODAY"]) if os.environ.get("NOTIFY_TODAY") else now.date()   # NOTIFY_TODAY 僅供測試
+    msgs += dividend_messages(today, state, not a.dry_run, load_dividends(), role_items, cfg)
+    if not msgs:
+        print("今天沒有新的買賣訊號或除息提醒，不通知。"); return
+    for m in msgs:
+        print(m + "\n" + "-" * 30)
     if a.dry_run: return
-    if push(msg):
+    ok = True
+    for m in msgs:
+        ok = push(m) and ok
+    if ok:
         # 只保留最近 400 筆，避免檔案無限變大
         keys = list(state)[-400:]
         STATE.write_text(json.dumps({k: 1 for k in keys}, ensure_ascii=False, indent=0), encoding="utf-8")

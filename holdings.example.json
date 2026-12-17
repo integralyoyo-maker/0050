@@ -1,0 +1,19 @@
+{
+  "_說明": "範例（只有角色分類，沒有均價）。真正的均價請放在 GitHub Secret「HOLDINGS_JSON」（格式同此檔），因為這個倉庫是公開的。role：core＝核心存股；exit＝待汰換部位。",
+  "fee_discount": 0.6,
+  "min_fee": 1,
+  "count_buy_fee": false,
+  "exit_buy_alerts": false,
+  "core_discount_pct": 8,
+  "holdings": {
+    "0050":   {"role": "core", "avg_cost": null},
+    "0056":   {"role": "core", "avg_cost": null},
+    "00878":  {"role": "core", "avg_cost": null},
+    "00919":  {"role": "core", "avg_cost": null},
+    "00406A": {"role": "exit", "avg_cost": null},
+    "00407A": {"role": "exit", "avg_cost": null},
+    "00981A": {"role": "exit", "avg_cost": null},
+    "00990A": {"role": "exit", "avg_cost": null},
+    "3450":   {"role": "exit", "avg_cost": null}
+  }
+}

@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import signals as S
+import dividends as DV
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "docs" / "data"
@@ -215,8 +216,10 @@ def tax_rate(symbol: str) -> float:
     return 0.001 if symbol.split(".")[0].startswith("00") else 0.003
 
 
-def build_one(symbol: str, name: str, df: pd.DataFrame, demo: bool, tf: str = "D") -> dict:
+def build_one(symbol: str, name: str, df: pd.DataFrame, demo: bool, tf: str = "D", divs=None) -> dict:
     df = df.copy()
+    if divs:        # 除息日現金股利（只有日線用；訊號判斷會把股息補回，避免除息扣點被當成暴跌／跌破）
+        df["div"] = pd.Series({pd.Timestamp(d): float(a) for d, a in divs}).reindex(df.index).fillna(0.0)
     n = len(df)
     costs = {"fee": 0.001425, "tax": tax_rate(symbol), "stop": 0.08}
     if n < MIN_BARS[tf]:
@@ -337,6 +340,7 @@ def main():
             pass
 
     index, failed, first = [], [], True
+    div_entries = []
     now = datetime.now(TZ)
     today = now.date()
     expected = expected_last_close(now)
@@ -346,7 +350,14 @@ def main():
         first = False
         try:
             df, used = (make_demo(symbol), symbol) if args.demo else fetch_yahoo(symbol, args.period)
-            data = build_one(symbol, name, df, args.demo, "D")
+            hist = None
+            if not args.demo and DV.is_etf(DV.code_of(symbol)):
+                hist = DV.fetch_history(used)
+                if hist:
+                    print(f"[配息] {symbol} 近 3 筆除息：" + "、".join(f"{d:%m/%d} {a}" for d, a in hist[-3:]))
+            data = build_one(symbol, name, df, args.demo, "D", divs=hist)
+            if DV.is_etf(DV.code_of(symbol)):
+                div_entries.append((symbol, name, hist, data["last"]["close"]))
         except Exception as e:               # 單一檔失敗不影響其他檔
             msg = str(e).replace("\n", " ")[:300]
             failed.append((symbol, msg))
@@ -400,7 +411,16 @@ def main():
         if age > 5 and not args.demo:
             print(f"::warning title=資料偏舊 {symbol}::最新資料是 {data['last']['date']}，距今 {age} 天（連假屬正常）")
 
-    keep = {"index.json"}
+    if div_entries:                       # 配息頁資料：失敗不影響其他功能；抓不到時沿用上一次的檔案
+        try:
+            dj = DV.build(div_entries, today)
+            if all(not v["hist_ok"] for v in dj["items"].values()) and (OUT / "dividends.json").exists():
+                print("::warning title=配息資料全部抓取失敗::沿用上一次的 dividends.json")
+            else:
+                write_json(OUT / "dividends.json", dj)
+        except Exception as e:  # noqa: BLE001
+            print(f"::warning title=配息資料產生失敗::{type(e).__name__}: {e}")
+    keep = {"index.json", "dividends.json", "summary.json"}
     for i in index:
         keep |= set(i["files"].values())
     for f in OUT.glob("*.json"):            # 清掉已不在清單內的舊檔

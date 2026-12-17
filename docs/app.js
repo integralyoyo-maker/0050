@@ -175,7 +175,7 @@
   let tipTimer = null;
 
   function renderChips(t) {
-    const wrap = $('chips');
+    const wrap = $('lgchips');
     const ks = [];
     if (t.ma) ks.push('ma5', 'ma20', 'ma60');
     if (t.boll) ks.push('bb');
@@ -670,7 +670,7 @@
     volSeries.update({ time: q.date, value: q.volume, color: vb.up ? 'rgba(239,83,80,.55)' : 'rgba(38,166,154,.55)' });
     updateLegend(null);
   }
-  async function refreshQuotes() { await fetchQuotes(); applyQuote(); }
+  async function refreshQuotes() { await fetchQuotes(); applyQuote(); if (INDEX) afterPrice(); }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function forceQuotes() {
     const btn = $('q-refresh'), msg = $('q-refresh-msg');
@@ -706,8 +706,148 @@
 
 
 
+  // ------------------------------------------------------------------ 我的持倉（只存在這支手機的 localStorage，不會上傳）
+  const HK = 'myholdings';
+  const ROLE_TXT = { core: '🛡 核心存股', exit: '🚪 待汰換' };
+  let HOLD = { fee_discount: 0.6, count_buy_fee: false, core_discount_pct: 8, holdings: {} };
+  (function loadHold() {
+    try {
+      const j = JSON.parse(localStorage.getItem(HK) || 'null');
+      if (j && j.holdings) HOLD = { ...HOLD, ...j };
+    } catch (_) { /* 無痕模式或資料壞掉：用空設定 */ }
+  })();
+  const saveHold = () => { try { localStorage.setItem(HK, JSON.stringify(HOLD)); } catch (_) { /* 無痕模式存不了 */ } };
+  const codeOf = (sym) => String(sym).split('.')[0].toUpperCase();
+  const taxOf = (code) => code.startsWith('00') ? 0.001 : 0.003;
+  const feeRate = (h) => 0.001425 * ((h && h.fee_discount) || HOLD.fee_discount || 0.6);
+  const costOf = (h) => h.avg_cost * (HOLD.count_buy_fee ? 1 + feeRate(h) : 1);
+  // 預估真實損益率（小數）：與 holdings.py 的 net_pnl 相同公式
+  const netPnl = (code, price, h) => price * (1 - feeRate(h) - taxOf(code)) / costOf(h) - 1;
+  const pnlTxt = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
+  function itemPrice(it) {
+    const q = QUOTES && QUOTES.items && QUOTES.items[it.symbol];
+    return (q && !it.live && q.date > it.date) ? q.close : it.close;
+  }
+  const myHold = (sym) => { const h = HOLD.holdings[codeOf(sym)]; return h && h.avg_cost > 0 ? h : null; };
+
+  function renderQHold() {
+    const el = $('q-hold');
+    const h = ITEM && myHold(ITEM.symbol);
+    if (!h) { el.hidden = true; return; }
+    const code = codeOf(ITEM.symbol), px = itemPrice(ITEM), p = netPnl(code, px, h);
+    const k = 1 - feeRate(h) - taxOf(code);
+    let t = `${ROLE_TXT[h.role] || '💼 持倉'}｜均價 <b>${fmt(h.avg_cost)}</b>｜預估真實損益 <b class="${cls(p)}">${pnlTxt(p)}</b>` +
+      `<span class="mute">（已扣賣出手續費 ${(feeRate(h) * 100).toFixed(4)}% 與證交稅 ${(taxOf(code) * 100).toFixed(1)}%）</span>`;
+    if (h.role === 'exit') t += `<br>回本價 <b>${fmt(costOf(h) / k)}</b>｜+3% 達標價 <b>${fmt(costOf(h) * 1.03 / k)}</b>　` + (p < 0 ? '目前虧損，LINE 不會發賣出提示' : p < 0.03 ? '已回本，可留意先賣一半' : '已達標，可留意清倉轉入 0050');
+    if (h.role === 'core') { const th = h.avg_cost * (1 - HOLD.core_discount_pct / 100); t += `<br>低接門檻價（均價 −${HOLD.core_discount_pct}%）<b>${fmt(th)}</b>　` + (px <= th ? '已低於門檻' : '尚未到門檻'); }
+    el.innerHTML = t; el.hidden = false;
+  }
+  function optLabel(i) {
+    const h = myHold(i.symbol);
+    const base = `${i.symbol}　${i.name}${i.stale ? '　⚠舊資料' : ''}`;
+    if (!h) return base;
+    return `${base}　${h.role === 'exit' ? '🚪' : h.role === 'core' ? '🛡' : '💼'}${pnlTxt(netPnl(codeOf(i.symbol), itemPrice(i), h))}`;
+  }
+  function refreshOptions() {
+    if (!INDEX) return;
+    [...$('symbol').options].forEach((o) => { if (o.value !== 'live') o.textContent = optLabel(INDEX.items[+o.value]); });
+  }
+  function updateHoldPnl() {
+    document.querySelectorAll('#hold-rows .hold-row').forEach((row) => {
+      const it = INDEX.items.find((x) => codeOf(x.symbol) === row.dataset.code), h = it && myHold(it.symbol);
+      const el = row.querySelector('.hr-pnl');
+      if (!h) { el.textContent = '—'; el.className = 'hr-pnl'; return; }
+      const p = netPnl(row.dataset.code, itemPrice(it), h);
+      el.textContent = pnlTxt(p); el.className = 'hr-pnl ' + cls(p);
+    });
+  }
+  function renderHoldPanel() {
+    $('hold-rows').innerHTML = INDEX.items.filter((i) => !i.symbol.startsWith('^')).map((i) => {
+      const c = codeOf(i.symbol), h = HOLD.holdings[c] || {};
+      return `<div class="hold-row" data-code="${esc(c)}"><div class="hr-name">${esc(c)} ${esc(i.name)}</div>` +
+        `<select data-f="role" aria-label="角色"><option value="">—</option><option value="core"${h.role === 'core' ? ' selected' : ''}>🛡核心</option><option value="exit"${h.role === 'exit' ? ' selected' : ''}>🚪待汰換</option></select>` +
+        `<input data-f="avg" type="number" step="0.01" min="0" inputmode="decimal" placeholder="均價" value="${h.avg_cost || ''}" aria-label="成交均價">` +
+        `<div class="hr-pnl">—</div></div>`;
+    }).join('');
+    $('h-disc').value = HOLD.fee_discount; $('h-core').value = HOLD.core_discount_pct; $('h-buyfee').checked = !!HOLD.count_buy_fee;
+    updateHoldPnl();
+  }
+  function afterPrice() { renderQHold(); refreshOptions(); updateHoldPnl(); if (SUMMARY) renderSummary(SUMMARY); }
+  const holdMsg = (t) => { $('h-msg').textContent = t; };
+  function exportHold() {
+    const hs = {};
+    Object.entries(HOLD.holdings).forEach(([c, h]) => { if (h.role) hs[c] = { role: h.role, avg_cost: h.avg_cost || null }; });
+    return { fee_discount: HOLD.fee_discount, min_fee: 1, count_buy_fee: !!HOLD.count_buy_fee, exit_buy_alerts: false, core_discount_pct: HOLD.core_discount_pct, holdings: hs };
+  }
+  function bindHold() {
+    $('hold-rows').addEventListener('change', (e) => {
+      const row = e.target.closest('.hold-row'); if (!row) return;
+      const c = row.dataset.code, h = HOLD.holdings[c] || (HOLD.holdings[c] = {});
+      if (e.target.dataset.f === 'role') h.role = e.target.value || undefined;
+      else h.avg_cost = parseFloat(e.target.value) > 0 ? parseFloat(e.target.value) : undefined;
+      if (!h.role && !h.avg_cost) delete HOLD.holdings[c];
+      saveHold(); afterPrice(); holdMsg('已儲存在這支手機。');
+    });
+    const num = (el, lo, hi, dflt) => { const v = parseFloat(el.value); return v >= lo && v <= hi ? v : dflt; };
+    $('h-disc').addEventListener('change', (e) => { HOLD.fee_discount = num(e.target, 0.05, 1, 0.6); e.target.value = HOLD.fee_discount; saveHold(); afterPrice(); });
+    $('h-core').addEventListener('change', (e) => { HOLD.core_discount_pct = num(e.target, 1, 50, 8); e.target.value = HOLD.core_discount_pct; saveHold(); afterPrice(); });
+    $('h-buyfee').addEventListener('change', (e) => { HOLD.count_buy_fee = e.target.checked; saveHold(); afterPrice(); });
+    $('h-export').addEventListener('click', async () => {
+      const t = JSON.stringify(exportHold(), null, 2); $('h-json').value = t;
+      try { await navigator.clipboard.writeText(t); holdMsg('已匯出並複製。貼到 GitHub → Settings → Secrets → HOLDINGS_JSON 就能讓 LINE 通知套用同樣的均價。'); }
+      catch (_) { holdMsg('已匯出，請長按文字框全選複製（只有設了角色的標的會匯出）。'); }
+    });
+    $('h-import').addEventListener('click', () => {
+      try {
+        const j = JSON.parse($('h-json').value), hs = {};
+        Object.entries(j.holdings || {}).forEach(([c, h]) => { if (h && (h.role === 'core' || h.role === 'exit' || h.avg_cost > 0)) hs[String(c).toUpperCase()] = { role: h.role, avg_cost: h.avg_cost > 0 ? +h.avg_cost : undefined }; });
+        HOLD = { ...HOLD, fee_discount: +j.fee_discount > 0 ? +j.fee_discount : HOLD.fee_discount, count_buy_fee: !!j.count_buy_fee, core_discount_pct: +j.core_discount_pct > 0 ? +j.core_discount_pct : HOLD.core_discount_pct, holdings: hs };
+        saveHold(); renderHoldPanel(); afterPrice(); holdMsg(`已匯入 ${Object.keys(hs).length} 檔。`);
+      } catch (x) { holdMsg('匯入失敗：不是合法的 JSON（' + x.message + '）'); }
+    });
+    $('h-clear').addEventListener('click', () => {
+      if (!confirm('清除這支手機上所有持倉均價與角色？')) return;
+      HOLD = { fee_discount: 0.6, count_buy_fee: false, core_discount_pct: 8, holdings: {} };
+      saveHold(); renderHoldPanel(); afterPrice(); $('h-json').value = ''; holdMsg('已清除。');
+    });
+  }
+
+  // ------------------------------------------------------------------ ETF 配息資訊（data/dividends.json，公開資料）
+  const WDAY = '日一二三四五六';
+  const mdw = (s) => { if (!s) return '—'; const d = new Date(s + 'T00:00:00'); return `${s.slice(0, 4)}/${s.slice(5, 7)}/${s.slice(8, 10)}（${WDAY[d.getDay()]}）`; };
+  const daysTo = (s) => Math.round((new Date(s + 'T00:00:00') - new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }) + 'T00:00:00')) / 864e5);
+  async function loadDividends() {
+    try {
+      const r = await fetch('data/dividends.json?t=' + Date.now());
+      if (!r.ok) return;
+      const items = (await r.json()).items || {};
+      const codes = Object.keys(items); if (!codes.length) return;
+      $('div-body').innerHTML = codes.map((c) => {
+        const d = items[c], nx = d.next || {}, ls = d.last;
+        let next;
+        if (nx.ex) {
+          const n = daysTo(nx.ex);
+          next = `下次除息 <b>${mdw(nx.ex)}</b>${n >= 0 && n <= 7 ? `<span class="soon">${n === 0 ? '今天' : n + ' 天後'}</span>` : ''}　` +
+            (nx.cash ? `<b>${nx.cash}</b> 元／單位` : '金額待公告') + `（已公告・${esc(nx.src || '')}）` + (nx.note ? `<div class="mute">${esc(nx.note)}</div>` : '');
+        } else if (nx.est_month) {
+          next = `下次除息 約 <b>${nx.est_month.replace('-', '/')}</b>（依歷史規律預估，日期待公告）` + (nx.cash_ref ? `　參考上次 ${nx.cash_ref} 元` : '');
+        } else next = '<span class="mute">下次除息：無資料（不配息或頻率未確認）</span>';
+        const hist = (d.history || []).map((h) => `<div>${mdw(h.ex)}　${h.cash} 元${h.pay ? '　發放 ' + h.pay.replace(/-/g, '/') : ''}</div>`).join('');
+        return `<div class="dv"><div class="dh">${esc(c)} ${esc(d.name)}<span class="mute">　${esc(d.freq)}</span></div>` +
+          (ls ? `<div>最近除息 ${mdw(ls.ex)}　<b>${ls.cash}</b> 元／單位${ls.pay ? '　發放日 ' + ls.pay.replace(/-/g, '/') : ''}</div>` : '<div class="mute">近年沒有除息紀錄</div>') +
+          `<div>${next}</div>` + (d.pay_next ? `<div>即將入帳：${mdw(d.pay_next)}</div>` : '') +
+          (d.ttm ? `<div class="mute">近 12 個月合計 ${d.ttm} 元（約 ${d.ttm_yield}%，以資料產生時股價估算）</div>` : '') +
+          (hist ? `<details><summary>歷史除息</summary>${hist}</details>` : '') + '</div>';
+      }).join('');
+      $('card-div').hidden = false;
+    } catch (_) { /* 沒有配息檔就不顯示 */ }
+  }
+
   // ------------------------------------------------------------------ 頂端「每日摘要」（由 notify.py 產生 data/summary.json）
+  let SUMMARY = null;
   function renderSummary(S) {
+    SUMMARY = S;
+    const anyHold = Object.values(HOLD.holdings).some((h) => h.avg_cost > 0);
     const sig = (arr, verb) => arr.map((x) =>
       `<div class="sg-item"><b>${esc(x.symbol)} ${esc(x.name)}</b>${x.index ? '（指數，僅看大盤）' : ''}${x.stale ? '（舊資料）' : ''}` +
       `　收 ${fmt(x.close)}（<span class="${cls(x.pct)}">${x.pct > 0 ? '+' : ''}${fmt(x.pct)}%</span>）` +
@@ -716,9 +856,10 @@
     if (S.buy.length) h += `<h3 class="up">🔴 可留意買入</h3>` + sig(S.buy, '買入');
     if (S.sell.length) h += `<h3 class="down">🟢 可留意賣出</h3>` + sig(S.sell, '賣出');
     if (!S.buy.length && !S.sell.length) h += '<h3>今天清單內沒有買入或賣出訊號</h3>';
-    h += '<h3>清單概況</h3><div class="table-wrap"><table><thead><tr><th>標的</th><th>收盤</th><th>漲跌</th><th>趨勢狀態</th></tr></thead><tbody>' +
+    h += '<h3>清單概況</h3><div class="table-wrap"><table><thead><tr><th>標的</th><th>收盤</th><th>漲跌</th><th>趨勢狀態</th>' + (anyHold ? '<th>我的損益</th>' : '') + '</tr></thead><tbody>' +
       S.overview.map((o) => `<tr><td>${esc(o.symbol)} ${esc(o.name)}</td><td>${fmt(o.close)}</td><td class="${cls(o.pct)}">${o.pct > 0 ? '+' : ''}${fmt(o.pct)}%</td>` +
-        `<td>${esc(o.regime)}${o.bias ? '・' + esc(o.bias) : ''}${o.old ? '（舊資料 ' + esc(o.day) + '）' : ''}</td></tr>`).join('') + '</tbody></table></div>';
+        `<td>${esc(o.regime)}${o.bias ? '・' + esc(o.bias) : ''}${o.old ? '（舊資料 ' + esc(o.day) + '）' : ''}</td>` +
+        (anyHold ? (() => { const hh = HOLD.holdings[String(o.symbol).toUpperCase()]; if (!hh || !(hh.avg_cost > 0)) return '<td>—</td>'; const p = netPnl(String(o.symbol).toUpperCase(), o.close, hh); return `<td class="${cls(p)}">${pnlTxt(p)}</td>`; })() : '') + '</tr>').join('') + '</tbody></table></div>';
     h += '<details><summary>備註與訊號定義</summary><div class="notes">' +
       S.notes.filter((l, i) => !(i === 0 && l.startsWith('━'))).map((l) => `<p>${esc(l)}</p>`).join('') + '</div></details>';
     $('daily-body').innerHTML = h;
@@ -809,7 +950,7 @@
 
     renderQuote(); renderNotices(); renderRegime(); renderGaps(); renderStrategySection(); applyOverlays();
     $('card-gaps').hidden = !DATA.gaps;
-    loadChips(ITEM, my); renderAddBtn(); applyQuote();
+    loadChips(ITEM, my); renderAddBtn(); applyQuote(); afterPrice();
   }
 
   async function main() {
@@ -823,7 +964,7 @@
         `<div class="warn">無法載入資料：${e.message}。<br>1) 先執行 <code>python build_data.py</code> 產生 docs/data；<br>2) 不能直接雙擊 index.html，請在專案資料夾執行 <code>python -m http.server -d docs 8000</code> 再開 http://localhost:8000</div>`;
       return;
     }
-    makeEq(); makeChips(); renderManage(); loadSummary();
+    makeEq(); makeChips(); renderManage(); renderHoldPanel(); bindHold(); loadSummary(); loadDividends();
 
     new ResizeObserver(() => {
       const el = $('chart'), e2 = $('eq');
@@ -836,8 +977,7 @@
       if (eqChart && e2.clientWidth) eqChart.applyOptions({ width: e2.clientWidth, height: e2.clientHeight });
     }).observe(document.body);
 
-    $('symbol').innerHTML = INDEX.items.map((i, k) =>
-      `<option value="${k}">${esc(i.symbol)}　${esc(i.name)}${i.stale ? '　⚠舊資料' : ''}</option>`).join('');
+    $('symbol').innerHTML = INDEX.items.map((i, k) => `<option value="${k}">${esc(optLabel(i))}</option>`).join('');
     ITEM = INDEX.items[0];
 
     $('symbol').addEventListener('change', (e) => {
@@ -848,7 +988,7 @@
     $('tok-save').addEventListener('click', () => { const v = $('tok').value.trim(); if (v) { setTok(v); $('tok').value = ''; renderManage(); } });
     $('tok-clear').addEventListener('click', () => { setTok(''); renderManage(); });
     $('q-refresh').addEventListener('click', forceQuotes);
-    const chipsEl = $('chips');
+    const chipsEl = $('lgchips');
     chipsEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('.chip'); if (b) showTip(b.dataset.k, b); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => chipsEl.addEventListener(ev, () => hideTipLater()));
     chipsEl.addEventListener('contextmenu', (e) => e.preventDefault());

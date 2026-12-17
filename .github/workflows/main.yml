@@ -53,6 +53,7 @@ jobs:
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          HOLDINGS_JSON: ${{ secrets.HOLDINGS_JSON }}   # 持倉角色與均價（選填；公開倉庫請務必用 Secret）
         run: |
           if [ "${{ inputs.line_test }}" = "true" ]; then python notify.py --test; fi
           python notify.py

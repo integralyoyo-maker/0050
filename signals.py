@@ -6,6 +6,14 @@
 import numpy as np
 import pandas as pd
 
+# ---------------------------------------------------------------- 除息調整
+def _div(df: pd.DataFrame) -> pd.Series:
+    """每根 K 棒的現金股利（只有除息日 > 0）。沒有這欄（週/月/小時線、假資料）就全部當 0。"""
+    if "div" in df:
+        return df["div"].fillna(0.0).astype(float)
+    return pd.Series(0.0, index=df.index)
+
+
 # ---------------------------------------------------------------- 指標
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     c = df["close"]
@@ -43,16 +51,18 @@ VSA_LABELS = {
 def add_vsa(df: pd.DataFrame) -> pd.DataFrame:
     """這是我依 VSA 概念寫的簡化定義，不是任何網站的原始公式。"""
     c, h, l, v = df["close"], df["high"], df["low"], df["volume"]
+    dv = _div(df)                              # 除息日當天的現金股利（其他日子為 0）
     rng = (h - l).replace(0, np.nan)
     pos = (c - l) / rng                       # 收盤在當日區間的位置 0~1
     has_vol = df["vol_ma30"] > 0
     vol_hi = has_vol & (v > 1.5 * df["vol_ma30"])
     vol_vhi = has_vol & (v > 2.0 * df["vol_ma30"])
-    down, up = c < c.shift(), c > c.shift()
+    # 除息日的「參考價」＝前收 − 股息；帳面跌幅有一部分只是扣息，不算真正的下跌
+    down, up = c < (c.shift() - dv), c > (c.shift() - dv)
     narrow = df["spread"] < 0.8 * df["spread_ma20"]
     lowvol = (v < v.shift(1)) & (v < v.shift(2))
-    near_low = l <= df["bb_dn"] * 1.01
-    near_high = h >= df["bb_up"] * 0.99
+    near_low = (l + dv) <= df["bb_dn"] * 1.01          # 除息日把低點補回股息再比布林，避免扣息造成「假破下軌」
+    near_high = (h + dv) >= df["bb_up"] * 0.99
 
     # 吸籌：低檔爆量，下跌但收在區間上半
     df["vsa_absorb"] = vol_hi & down & (pos >= 0.5) & near_low
@@ -119,14 +129,17 @@ def add_ema_trend(df: pd.DataFrame) -> pd.DataFrame:
       反彈試單：空頭排列、收盤比 E30 低 3 倍 ATR 以上、前一根收黑、本根收紅（同波下跌 5 根內不重複）
     """
     c, h, l, o = df["close"], df["high"], df["low"], df["open"]
+    dv = _div(df)
+    cn = c + dv                      # 除息日的「還原收盤」：把被扣掉的股息補回，用來判斷穿越均線與乖離，避免除息扣點被當成跌破
     for n in (5, 10, 30, 60):
         df[f"ema{n}"] = c.ewm(span=n, adjust=False, min_periods=n).mean()
     if "ema200" not in df:
         df["ema200"] = c.ewm(span=200, adjust=False, min_periods=200).mean()
 
     prev_c = c.shift()
-    tr = pd.concat([h - l, (h - prev_c).abs(), (l - prev_c).abs()], axis=1).max(axis=1)
-    up_move, dn_move = h.diff(), -l.diff()
+    pc_adj = prev_c - dv             # 除息日的前收參考價（只用在波動／方向運動，不影響穿越判斷）
+    tr = pd.concat([h - l, (h - pc_adj).abs(), (l - pc_adj).abs()], axis=1).max(axis=1)
+    up_move, dn_move = (h + dv) - h.shift(), l.shift() - (l + dv)
     plus_dm = pd.Series(np.where((up_move > dn_move) & (up_move > 0), up_move, 0.0), index=df.index)
     minus_dm = pd.Series(np.where((dn_move > up_move) & (dn_move > 0), dn_move, 0.0), index=df.index)
     atr = _rma(tr, 14)
@@ -141,15 +154,15 @@ def add_ema_trend(df: pd.DataFrame) -> pd.DataFrame:
     bull = (e10 > e30) & (e30 > e60)
     bear = (e10 < e30) & (e30 < e60)
     trending = adx >= ADX_RANGE
-    cross_dn = (prev_c >= e10.shift()) & (c < e10)
-    cross_up = (prev_c <= e10.shift()) & (c > e10)
+    cross_dn = (prev_c >= e10.shift()) & (cn < e10)
+    cross_up = (prev_c <= e10.shift()) & (cn > e10)
 
     sig = {
         "trend_reentry": bull & trending & (pdi > mdi) & cross_up & (prev_c > e30.shift()),
         "pullback_sell": bull & cross_dn,
         "trend_short": bear & trending & (mdi > pdi) & cross_dn & (prev_c < e30.shift()),
         "bounce_probe": _cooldown(
-            bear & ((e30 - c) / atr >= PROBE_STRETCH) & (c > o) & (prev_c < o.shift()), PROBE_COOLDOWN),
+            bear & ((e30 - cn) / atr >= PROBE_STRETCH) & (c > o) & (prev_c < o.shift()), PROBE_COOLDOWN),
     }
     for k, v in sig.items():
         df[f"es_{k}"] = v.fillna(False).astype(bool)
@@ -160,6 +173,7 @@ def add_ema_trend(df: pd.DataFrame) -> pd.DataFrame:
 def find_unfilled_gaps(df: pd.DataFrame, keep: int = 10):
     """向上缺口：今低 > 昨高；向下缺口：今高 < 昨低。之後價格回到缺口另一端才算「已補」。"""
     h, l = df["high"].values, df["low"].values
+    d = _div(df).values                  # 除息日的向下「缺口」多半只是扣息：補回股息後仍有缺口才算
     idx = df.index
     out = []
     for i in range(1, len(df)):
@@ -167,7 +181,7 @@ def find_unfilled_gaps(df: pd.DataFrame, keep: int = 10):
             bottom, top = h[i - 1], l[i]
             if not np.any(l[i + 1:] <= bottom):
                 out.append({"time": idx[i], "type": "up", "top": float(top), "bottom": float(bottom)})
-        elif h[i] < l[i - 1]:
+        elif h[i] + d[i] < l[i - 1]:
             top, bottom = l[i - 1], h[i]
             if not np.any(h[i + 1:] >= top):
                 out.append({"time": idx[i], "type": "down", "top": float(top), "bottom": float(bottom)})

@@ -46,6 +46,21 @@
   </div>
 </details>
 
+<details id="hold" class="manage">
+  <summary>💼 我的持倉均價管理</summary>
+  <div class="hint">🔒 均價與角色只存在這支手機瀏覽器（localStorage），不會上傳，公開網址的其他人看不到；清除瀏覽器資料或換手機要重新輸入。</div>
+  <div id="hold-rows" class="hold-rows"></div>
+  <div class="hold-set">
+    <label>手續費折扣 <input id="h-disc" type="number" step="0.05" min="0.05" max="1" inputmode="decimal"> <span class="mute">（0.6＝牌告價 6 折）</span></label>
+    <label>核心低接折價門檻 <input id="h-core" type="number" step="1" min="1" max="50" inputmode="decimal">%</label>
+    <label><input id="h-buyfee" type="checkbox"> 成本也加計買進手續費</label>
+  </div>
+  <div class="hint">預估真實損益率＝現價×(1−手續費率−證交稅率)÷成本−1；手續費率＝0.1425%×折扣；證交稅 ETF 0.1%、個股 0.3%。現價用最新報價（盤中）或收盤價。沒有計入最低手續費（零股才明顯）與已領股息。</div>
+  <textarea id="h-json" rows="5" spellcheck="false" placeholder="按「匯出」會把設定顯示在這裡，可複製去設定 GitHub Secret HOLDINGS_JSON（LINE 通知用）；也可貼上 JSON 後按「匯入」。"></textarea>
+  <div class="hold-btns"><button type="button" id="h-export">匯出</button><button type="button" id="h-import">匯入</button><button type="button" id="h-clear">清除全部</button></div>
+  <div id="h-msg" class="hint"></div>
+</details>
+
 <div id="demo-banner" class="banner" hidden>
   ⚠ 目前顯示的是「範例假資料」，只用來測試版面，數字沒有任何意義。請執行 <code>python build_data.py</code> 產生真實資料。
 </div>
@@ -61,6 +76,7 @@
   <div id="q-date" class="q-date"></div>
   <div class="q-refresh"><button type="button" id="q-refresh">🔄 重新整理報價</button><span id="q-refresh-msg" class="hint"></span></div>
   <button type="button" id="add-watch" class="addbtn" hidden>＋加入自選</button>
+  <div id="q-hold" class="q-hold" hidden></div>
 </section>
 
 <section class="card">
@@ -83,7 +99,7 @@
     <label><input type="checkbox" data-k="esig"> EMA 趨勢訊號</label>
     <label><input type="checkbox" data-k="dmi"> DMI 副圖</label>
   </div>
-  <div id="chips" class="chips" aria-label="線圖說明"></div>
+  <div id="lgchips" class="lgchips" aria-label="線圖說明"></div>
   <div id="chip-tip" class="chip-tip" hidden></div>
   <div id="legend" class="legend">&nbsp;</div>
   <div id="chart" class="chart"></div>
@@ -92,6 +108,12 @@
     <div id="dmi" class="chart dmi"></div>
   </div>
   <div class="hint">左右拖曳平移 · 滾輪或雙指縮放 · 長按/移動查價。紅漲綠跌（台股慣例）。買賣標記是「訊號日」，實際回測在隔天開盤成交。</div>
+</section>
+
+<section class="card" id="card-div" hidden>
+  <h2>💸 ETF 配息資訊</h2>
+  <div id="div-body"></div>
+  <div class="hint">已除息的日期與金額來自 Yahoo Finance；「已公告」的下一次除息來自手動公告檔或證交所預告表；沒有公告時只依歷史規律預估月份（不是公告，僅供參考）。發放日只有手動填入的才有。實際以各投信公告為準。LINE 會在除息日前 7 天與除息日隔天各通知一次。</div>
 </section>
 
 <section class="card" id="card-strategy">

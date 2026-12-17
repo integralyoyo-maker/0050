@@ -101,3 +101,12 @@ python -m http.server -d docs 8000
 
 ## 美股與台指夜盤
 `markets.yml` 約每 5 分鐘執行 `markets.py`（Yahoo 美股指數／期貨／個股／匯率 5 分鐘 K；期交所 MIS 的台指期夜盤報價與 1 分鐘 K），結果推到 `markets` 分支，`docs/markets.html` 直接讀取並每 60 秒更新。
+
+
+## 持倉角色、損益率與配息提醒
+
+* **持股設定** `holdings.py`：優先讀 GitHub Secret `HOLDINGS_JSON`，其次 `holdings.json`（本機測試，已 gitignore），最後是 `holdings.example.json`（只有角色、沒有均價）。格式見 `holdings.example.json`。倉庫是公開的，**均價請只放 Secret**。
+* **角色規則（LINE）**：`exit`＝真實損益率（扣賣出手續費與證交稅）<0 靜音；0～+2.99% 提示可先賣一半；≥+3% 提示清倉轉入 0050。`core`＝永不發賣出；只有現價低於均價且（折價≥門檻％、或觸及布林下軌、或 VSA 吸籌／強需求）才發低接提示。
+* **網頁「💼 我的持倉均價管理」**：資料存在手機瀏覽器 localStorage，不會上傳；按「匯出」可複製成 `HOLDINGS_JSON` 的內容。
+* **除息調整**：`build_data.py` 從 Yahoo 取得現金股利，`signals.py` 在除息日用「前收−股息」判斷漲跌、並把低高點／收盤補回股息，避免除息扣點被當成暴跌吸籌或跌破均線（只作用在日線）。
+* **配息資料** `dividends.py` → `docs/data/dividends.json`；已公告但 Yahoo 還沒有的請補在 `dividends_manual.json`。LINE 會在除息日前 7 天與除息日隔天各通知一次。
