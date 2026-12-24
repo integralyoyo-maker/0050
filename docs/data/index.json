@@ -1,6 +1,6 @@
 {
  "demo": false,
- "built": "2026-12-24 23:47",
+ "built": "2026-12-25 00:53",
  "items": [
   {
    "symbol": "^TWII",
@@ -14,9 +14,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 38040.0195,
-   "change": 768.8906,
-   "pct": 2.063
+   "close": 38078.3789,
+   "change": 807.25,
+   "pct": 2.1659
   },
   {
    "symbol": "00406A.TW",
@@ -75,9 +75,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 44.76,
-   "change": 0.44,
-   "pct": 0.9928
+   "close": 44.73,
+   "change": 0.41,
+   "pct": 0.9251
   },
   {
    "symbol": "00878.TW",
@@ -91,9 +91,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 27.71,
-   "change": 0.26,
-   "pct": 0.9472
+   "close": 27.68,
+   "change": 0.23,
+   "pct": 0.8379
   },
   {
    "symbol": "00919.TW",
@@ -122,9 +122,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 19.5,
-   "change": 0.85,
-   "pct": 4.5576
+   "close": 19.51,
+   "change": 0.86,
+   "pct": 4.6113
   },
   {
    "symbol": "00990A.TW",
@@ -153,9 +153,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 36.65,
-   "change": 1.2,
-   "pct": 3.3851
+   "close": 36.1,
+   "change": 0.65,
+   "pct": 1.8336
   },
   {
    "symbol": "2883.TW",
@@ -169,9 +169,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 28.65,
-   "change": 0.6,
-   "pct": 2.139
+   "close": 28.95,
+   "change": 0.9,
+   "pct": 3.2086
   },
   {
    "symbol": "3450.TW",
@@ -185,9 +185,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 248.5,
-   "change": 0.0,
-   "pct": 0.0
+   "close": 249.5,
+   "change": 1.0,
+   "pct": 0.4024
   },
   {
    "symbol": "2330.TW",
@@ -201,9 +201,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 2120.0,
-   "change": 55.0,
-   "pct": 2.6634
+   "close": 2125.0,
+   "change": 60.0,
+   "pct": 2.9056
   },
   {
    "symbol": "2360.TW",
@@ -217,9 +217,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 894.0,
-   "change": 24.0,
-   "pct": 2.7586
+   "close": 892.0,
+   "change": 22.0,
+   "pct": 2.5287
   }
  ]
 }
