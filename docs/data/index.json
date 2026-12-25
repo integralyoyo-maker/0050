@@ -1,6 +1,6 @@
 {
  "demo": false,
- "built": "2026-12-25 13:55",
+ "built": "2026-12-25 23:51",
  "items": [
   {
    "symbol": "^TWII",
@@ -75,9 +75,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 44.73,
-   "change": 0.41,
-   "pct": 0.9251
+   "close": 44.76,
+   "change": 0.44,
+   "pct": 0.9928
   },
   {
    "symbol": "00878.TW",
@@ -91,9 +91,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 27.68,
-   "change": 0.23,
-   "pct": 0.8379
+   "close": 27.71,
+   "change": 0.26,
+   "pct": 0.9472
   },
   {
    "symbol": "00919.TW",
@@ -122,9 +122,9 @@
    },
    "stale": false,
    "date": "2026-12-24",
-   "close": 19.51,
-   "change": 0.86,
-   "pct": 4.6113
+   "close": 19.5,
+   "change": 0.85,
+   "pct": 4.5576
   },
   {
    "symbol": "00990A.TW",
