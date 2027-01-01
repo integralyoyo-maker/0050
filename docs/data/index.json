@@ -1,6 +1,6 @@
 {
  "demo": false,
- "built": "2027-01-01 14:47",
+ "built": "2027-01-02 00:49",
  "items": [
   {
    "symbol": "^TWII",
@@ -43,9 +43,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 6.89,
-   "change": 0.01,
-   "pct": 0.1453
+   "close": 6.88,
+   "change": 0.0,
+   "pct": 0.0
   },
   {
    "symbol": "0050.TW",
@@ -59,9 +59,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 90.95,
-   "change": -0.55,
-   "pct": -0.6011
+   "close": 90.9,
+   "change": -0.6,
+   "pct": -0.6557
   },
   {
    "symbol": "0056.TW",
@@ -75,9 +75,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 45.42,
-   "change": -0.34,
-   "pct": -0.743
+   "close": 45.46,
+   "change": -0.3,
+   "pct": -0.6556
   },
   {
    "symbol": "00878.TW",
@@ -91,9 +91,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 28.36,
-   "change": -0.06,
-   "pct": -0.2111
+   "close": 28.35,
+   "change": -0.07,
+   "pct": -0.2463
   },
   {
    "symbol": "00919.TW",
@@ -107,9 +107,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 26.17,
-   "change": -0.2,
-   "pct": -0.7584
+   "close": 26.2,
+   "change": -0.17,
+   "pct": -0.6447
   },
   {
    "symbol": "00981A.TW",
@@ -122,9 +122,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 20.31,
-   "change": -0.02,
-   "pct": -0.0984
+   "close": 20.25,
+   "change": -0.08,
+   "pct": -0.3935
   },
   {
    "symbol": "00990A.TW",
@@ -137,9 +137,9 @@
    },
    "stale": false,
    "date": "2026-12-31",
-   "close": 13.85,
-   "change": 0.16,
-   "pct": 1.1687
+   "close": 13.86,
+   "change": 0.17,
+   "pct": 1.2418
   },
   {
    "symbol": "2880.TW",
